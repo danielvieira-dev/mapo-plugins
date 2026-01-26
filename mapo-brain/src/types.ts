@@ -64,6 +64,36 @@ export interface SubmitInsightsResponse {
 }
 
 // =============================================================================
+// Chat Types
+// =============================================================================
+
+export interface ChatMessage {
+  role: 'user' | 'assistant' | 'system';
+  content: string;
+}
+
+export interface ChatRequest {
+  message: string;
+  session_id?: string;
+  history?: ChatMessage[];
+  project_context?: string;
+}
+
+export interface ChatReference {
+  id: string;
+  type: string;
+  title: string;
+  preview: string;
+}
+
+export interface ChatResponse {
+  message: string;
+  session_id: string;
+  references: ChatReference[];
+  context_used: number;
+}
+
+// =============================================================================
 // Plugin Configuration (simplificado)
 // =============================================================================
 

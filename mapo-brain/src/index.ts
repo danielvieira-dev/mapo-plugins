@@ -19,7 +19,10 @@ import type {
   ExtractionProfile, 
   PluginConfig, 
   ExtractedInsight,
-  SubmitInsightsResponse 
+  SubmitInsightsResponse,
+  ChatRequest,
+  ChatResponse,
+  ChatMessage
 } from './types.js';
 
 // =============================================================================
@@ -318,6 +321,53 @@ async function handleCreateProfile(args: {
   };
 }
 
+async function askMapo(message: string, history?: ChatMessage[], sessionId?: string): Promise<ChatResponse> {
+  const response = await fetch(`${config.mapo.baseUrl}/api/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      message,
+      session_id: sessionId,
+      history: history || [],
+    }),
+  });
+
+  if (!response.ok) {
+    const error = await response.text();
+    throw new Error(`Failed to chat with Mapo: ${error}`);
+  }
+
+  return response.json();
+}
+
+async function handleAskMapo(args: { message: string; history?: ChatMessage[]; session_id?: string }) {
+  try {
+    const response = await askMapo(args.message, args.history, args.session_id);
+    
+    // Formata referências para exibição
+    const refs = response.references.map(r => 
+      `- [${r.type}] ${r.title}: ${r.preview}`
+    ).join('\n');
+
+    const refSection = refs ? `\n\n📚 **Referências usadas:**\n${refs}` : '';
+
+    return {
+      content: [{
+        type: 'text',
+        text: `${response.message}${refSection}`,
+      }],
+    };
+  } catch (error) {
+    return {
+      content: [{
+        type: 'text',
+        text: `❌ Erro no chat: ${(error as Error).message}`,
+      }],
+      isError: true,
+    };
+  }
+}
+
 // =============================================================================
 // Main Server
 // =============================================================================
@@ -449,6 +499,36 @@ async function main() {
           required: [],
         },
       },
+      {
+        name: 'mapo_ask',
+        description: 'Conversa com o Mapo sobre a base de conhecimento (RAG). Use para fazer perguntas sobre projetos, insights e conexões existentes.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            message: {
+              type: 'string',
+              description: 'A pergunta ou mensagem para o Mapo',
+            },
+            session_id: {
+              type: 'string',
+              description: 'ID da sessão para manter o contexto (opcional)',
+            },
+            history: {
+              type: 'array',
+              description: 'Histórico da conversa (opcional)',
+              items: {
+                type: 'object',
+                properties: {
+                  role: { type: 'string', enum: ['user', 'assistant', 'system'] },
+                  content: { type: 'string' },
+                },
+                required: ['role', 'content'],
+              },
+            },
+          },
+          required: ['message'],
+        },
+      },
     ],
   }));
 
@@ -485,6 +565,13 @@ async function main() {
 
         case 'mapo_health_check':
           return await handleHealthCheck();
+
+        case 'mapo_ask':
+          return await handleAskMapo(args as {
+            message: string;
+            history?: ChatMessage[];
+            session_id?: string;
+          });
 
         default:
           throw new Error(`Unknown tool: ${name}`);
